@@ -218,7 +218,10 @@ async def dashboard_webhook(
     _: Annotated[None, Depends(require_dashboard_webhook_auth)],
 ) -> AppointmentsGlanceApiResponse:
     """No Bearer — identity from body ``ph_user_id`` / ``ws_user_id`` / ``workspace_id``."""
-    schedule = [item.model_dump(mode="json") for item in payload.todays_schedule]
+    schedule = [
+        item.model_dump(mode="json", exclude_none=True)
+        for item in payload.todays_schedule
+    ]
     try:
         async def _run(_: Any = None) -> dict[str, Any]:
             data = await DashboardService(db).process_dashboard_webhook(

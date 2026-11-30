@@ -1,7 +1,7 @@
 """Pydantic shapes for workspace doctor dashboard appointment JSON."""
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 
 from ..glance_shapes import TODAYS_SCHEDULE_KEY, empty_todays_schedule
 from ..models.enums import AppointmentType, ConsultationType
@@ -10,8 +10,13 @@ from ..models.enums import AppointmentType, ConsultationType
 class WorkspaceAppointmentItem(BaseModel):
     """One patient appointment inside ``appointment_json.todays_schedule``."""
 
-    model_config = ConfigDict(use_enum_values=True)
+    model_config = ConfigDict(use_enum_values=True, populate_by_name=True)
 
+    appointment_id: str | None = Field(
+        default=None,
+        max_length=255,
+        validation_alias=AliasChoices("appointment_id", "appointmentId"),
+    )
     patient_meta_code: str = Field(..., max_length=255)
     appointment_type: AppointmentType
     patient_name: str = Field(..., max_length=255)
@@ -19,6 +24,13 @@ class WorkspaceAppointmentItem(BaseModel):
     last_name: str = Field(..., max_length=255)
     consultation_type: ConsultationType
     time_slot: str = Field(..., max_length=255)
+
+    @field_validator("appointment_id", mode="before")
+    @classmethod
+    def _coerce_appointment_id(cls, value: object) -> str | None:
+        if value is None or value == "":
+            return None
+        return str(value)
 
 
 class AppointmentJsonDocument(BaseModel):

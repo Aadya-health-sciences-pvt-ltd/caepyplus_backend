@@ -428,6 +428,7 @@ curl -X POST "http://127.0.0.1:8000/caepy/api/v1/linq360/webhooks/dashboard" \
     "appointments": 2,
     "requests": 1,
     "todays_schedule": [{
+      "appointment_id": "1",
       "patient_meta_code": "PAT-001",
       "appointment_type": "BOOKING",
       "patient_name": "Rajesh Kumar",
@@ -453,6 +454,7 @@ curl -X POST "https://dev1.caepy.linqmd.com/caepy/api/v1/linq360/webhooks/dashbo
     "appointments": 2,
     "requests": 1,
     "todays_schedule": [{
+      "appointment_id": "1",
       "patient_meta_code": "PAT-001",
       "appointment_type": "BOOKING",
       "patient_name": "Rajesh Kumar",
@@ -486,6 +488,7 @@ No Bearer. Required body fields: `ph_user_id`, `ws_user_id`, `workspace_id`.
   "requests": 1,
   "todays_schedule": [
     {
+      "appointment_id": "1",
       "patient_meta_code": "PAT-001",
       "appointment_type": "BOOKING",
       "patient_name": "Rajesh Kumar",
@@ -512,6 +515,7 @@ No Bearer. Required body fields: `ph_user_id`, `ws_user_id`, `workspace_id`.
 
 | Field | Allowed values |
 |-------|----------------|
+| `appointment_id` | string (optional; also accepts `appointmentId` / numeric → string) |
 | `patient_meta_code` | string |
 | `appointment_type` | `REQUEST` \| `BOOKING` \| `CALL` \| `WALK_IN` |
 | `patient_name` | string |
@@ -670,6 +674,7 @@ Frontend should treat `data` like `GET /glance/appointments` → `response.data`
   "requests": 0,
   "todays_schedule": [
     {
+      "appointment_id": "1",
       "patient_meta_code": "PAT-001",
       "appointment_type": "BOOKING",
       "patient_name": "Rajesh Kumar",
@@ -694,6 +699,7 @@ Frontend should treat `data` like `GET /glance/appointments` → `response.data`
 
 ```ts
 type ScheduleItem = {
+  appointment_id?: string;
   patient_meta_code: string;
   appointment_type: "REQUEST" | "BOOKING" | "CALL" | "WALK_IN";
   patient_name: string;
