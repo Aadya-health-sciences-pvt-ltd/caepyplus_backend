@@ -78,7 +78,7 @@ From select `access_token`. Used by `GET /glance/appointments` and WS `?token=`.
 
 ### Webhook — no Bearer
 
-Identity in JSON body: `ph_user_id`, `ws_user_id`, `workspace_id` (required). When `AI_SUGGESTIONS_OPEN_DOMAINS` is set, Origin/Referer must match.
+Identity in JSON body: `ph_user_id`, `ws_user_id`, `workspace_id` (required). When `AI_SUGGESTIONS_OPEN_DOMAINS` is set and Origin/Referer is sent, it must match; omitted is OK.
 
 ### Content-engagement (LinQ360 route only)
 
@@ -402,7 +402,7 @@ Appointment backend → CAEPY. Upserts schedule; debounces section refresh; retu
 |-|-|
 | **Required token** | **None** — do **not** send Bearer |
 | **Identity** | JSON body: `ph_user_id`, `ws_user_id`, `workspace_id` (all required) |
-| **Optional gate** | If `AI_SUGGESTIONS_OPEN_DOMAINS` is set, `Origin` / `Referer` must match |
+| **Optional gate** | If `AI_SUGGESTIONS_OPEN_DOMAINS` is set and `Origin`/`Referer` is sent, it must match; omitted headers are allowed (server-to-server / Postman) |
 | **Who calls** | Appointment / Practice Hub backend — **not** the doctor app |
 
 ### How to call
