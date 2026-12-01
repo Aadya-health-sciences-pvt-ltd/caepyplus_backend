@@ -226,6 +226,94 @@ class DashboardService(BaseService):
             ws_user_id=int(ws_user_id),
         )
 
+    async def upsert_patient_queue_status(
+        self,
+        *,
+        ph_user_id: int,
+        ws_user_id: int,
+        workspace_id: int,
+        appointment_id: str,
+        patient_queue_status: str,
+    ) -> dict[str, Any]:
+        """Patch only ``patient_queue_status`` on one ``todays_schedule`` item."""
+        from ..realtime.event_map import DashboardSection
+        from ..realtime.refresh_service import enqueue_dashboard_event
+
+        resolved_workspace_id = workspace_id_or_zero(workspace_id)
+        if resolved_workspace_id <= 0:
+            raise PracticeHubPendingError(
+                "workspace_id is required in the webhook body",
+                status_code=400,
+            )
+        if ws_user_id is None or int(ws_user_id) <= 0:
+            raise PracticeHubPendingError(
+                "ws_user_id is required in the webhook body for debounce grouping",
+                status_code=400,
+            )
+
+        target_id = str(appointment_id).strip()
+        if not target_id:
+            raise PracticeHubPendingError(
+                "appointment_id is required in the webhook body",
+                status_code=400,
+            )
+
+        row = await self.repo.get_workspace_dashboard(
+            str(ph_user_id),
+            int(resolved_workspace_id),
+            ws_user_id=int(ws_user_id),
+        )
+        if row is None:
+            raise PracticeHubPendingError(
+                "workspace doctor dashboard not found for ph_user_id / "
+                "workspace_id / ws_user_id",
+                status_code=404,
+            )
+
+        normalized = normalize_todays_schedule(row.appointment_json)
+        schedule = list(normalized.get(TODAYS_SCHEDULE_KEY) or [])
+        matched = False
+        for item in schedule:
+            if not isinstance(item, dict):
+                continue
+            item_id = item.get("appointment_id")
+            if item_id is None or str(item_id) != target_id:
+                continue
+            item["patient_queue_status"] = str(patient_queue_status)
+            matched = True
+            break
+
+        if not matched:
+            raise PracticeHubPendingError(
+                f"appointment_id {target_id!r} not found in todays_schedule",
+                status_code=404,
+            )
+
+        row.appointment_json = {TODAYS_SCHEDULE_KEY: schedule}
+        flag_modified(row, "appointment_json")
+        await self.session.flush()
+
+        sections = {
+            DashboardSection.APPOINTMENTS,
+            DashboardSection.REQUESTS,
+        }
+        # Identity only — schedule already patched; debounce publishes WS snapshot.
+        enqueue_dashboard_event(
+            ws_user_id=int(ws_user_id),
+            workspace_id=int(resolved_workspace_id),
+            sections=sections,
+            context={
+                "ph_user_id": int(ph_user_id),
+                "event_type": "status_check",
+            },
+        )
+
+        return await self.get_appointments_glance(
+            str(ph_user_id),
+            workspace_id=int(resolved_workspace_id),
+            ws_user_id=int(ws_user_id),
+        )
+
     async def get_engagement(self, doctor_id: int) -> dict[str, Any]:
         from ...services.content_aggregator_service import ContentAggregatorService
 

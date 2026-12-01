@@ -14,13 +14,14 @@ from .aggregators import (
     ReviewsSummaryAggregator,
 )
 from .dashboard import DoctorDashboard, WorkspaceDoctorDashboard
-from .enums import AppointmentType, ConsultationType
+from .enums import AppointmentType, ConsultationType, PatientQueueStatus
 
 __all__ = [
     "WorkspaceDoctorDashboard",
     "DoctorDashboard",
     "AppointmentType",
     "ConsultationType",
+    "PatientQueueStatus",
     "BlogCommentsAggregator",
     "BlogCommentStats",
     "PodcastCommentsAggregator",

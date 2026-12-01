@@ -21,6 +21,7 @@ Path-only form (same for both): `{BASE}` = `/caepy/api/v1/linq360`.
 | `GET` | `{BASE}/glance/content` | Frontend | Read stored **content** only | `identity_access_token` |
 | `GET` | `{BASE}/glance/appointments` | Frontend | Read stored **appointments** only | `workspace_access_token_main` |
 | `POST` | `{BASE}/webhooks/dashboard` | Appointment backend | Upsert schedule; debounce; return appointments | **none** (ids in body) |
+| `POST` | `{BASE}/webhooks/dashboard/queue-status` | Appointment backend | Patch `patient_queue_status` for one `appointment_id` | **none** (ids in body) |
 | `WS` | `{BASE}/ws/dashboard?token=…` | Frontend | Realtime appointment pushes | `workspace_access_token_main` |
 | `GET` | `{BASE}/doctors/{doctor_id}/content-engagement` | App | Published engagement rollup | Caepy JWT / identity |
 
@@ -34,6 +35,7 @@ Path-only form (same for both): `{BASE}` = `/caepy/api/v1/linq360`.
 | `GET /glance/content` | `identity_access_token` | `http://127.0.0.1:8000/caepy/api/v1/linq360/glance/content` | `https://dev1.caepy.linqmd.com/caepy/api/v1/linq360/glance/content` |
 | `GET /glance/appointments` | `workspace_access_token_main` | `http://127.0.0.1:8000/caepy/api/v1/linq360/glance/appointments` | `https://dev1.caepy.linqmd.com/caepy/api/v1/linq360/glance/appointments` |
 | `POST /webhooks/dashboard` | **none** (body ids) | `http://127.0.0.1:8000/caepy/api/v1/linq360/webhooks/dashboard` | `https://dev1.caepy.linqmd.com/caepy/api/v1/linq360/webhooks/dashboard` |
+| `POST /webhooks/dashboard/queue-status` | **none** (body ids) | `http://127.0.0.1:8000/caepy/api/v1/linq360/webhooks/dashboard/queue-status` | `https://dev1.caepy.linqmd.com/caepy/api/v1/linq360/webhooks/dashboard/queue-status` |
 | `WS /ws/dashboard` | `workspace_access_token_main` (query `token`) | `ws://127.0.0.1:8000/caepy/api/v1/linq360/ws/dashboard?token=…` | `wss://dev1.caepy.linqmd.com/caepy/api/v1/linq360/ws/dashboard?token=…` |
 | `GET /doctors/{id}/content-engagement` | Caepy JWT **or** LinQ360 `identity_access_token` (auth inside linq360; Caepy app `rbac` unchanged) | `http://127.0.0.1:8000/caepy/api/v1/linq360/doctors/{id}/content-engagement` | `https://dev1.caepy.linqmd.com/caepy/api/v1/linq360/doctors/{id}/content-engagement` |
 
@@ -435,7 +437,8 @@ curl -X POST "http://127.0.0.1:8000/caepy/api/v1/linq360/webhooks/dashboard" \
       "first_name": "Rajesh",
       "last_name": "Kumar",
       "consultation_type": "in-person",
-      "time_slot": "10:30 AM"
+      "time_slot": "10:30 AM",
+      "patient_queue_status": "REQUESTED"
     }]
   }'
 ```
@@ -461,7 +464,8 @@ curl -X POST "https://dev1.caepy.linqmd.com/caepy/api/v1/linq360/webhooks/dashbo
       "first_name": "Rajesh",
       "last_name": "Kumar",
       "consultation_type": "in-person",
-      "time_slot": "10:30 AM"
+      "time_slot": "10:30 AM",
+      "patient_queue_status": "REQUESTED"
     }]
   }'
 ```
@@ -523,6 +527,7 @@ No Bearer. Required body fields: `ph_user_id`, `ws_user_id`, `workspace_id`.
 | `last_name` | string |
 | `consultation_type` | `in-person` \| `teleconsultation` |
 | `time_slot` | string |
+| `patient_queue_status` | `REQUESTED` \| `SCHEDULED` \| `BLOCKED` \| `CHECK_IN` \| `START_CONSULTATION` \| `PAUSE` \| `COMPLETED` \| `WALK_IN` \| `TELECONSULTATION` \| `RESCHEDULE` \| `NO_SHOW` \| `CANCELLED` (optional; also accepts `patien_queue_status`) |
 
 #### `event_type` → sections (after debounce)
 
@@ -535,6 +540,7 @@ No Bearer. Required body fields: `ph_user_id`, `ws_user_id`, `workspace_id`.
 | `request.created` | requests |
 | `request.accepted` | requests |
 | `request.rejected` | requests |
+| `status_check` | appointments + requests |
 | `review.created` / `review.updated` | content |
 | `comment.created` / `comment.updated` | content |
 | `blog_comment.created` | content |
@@ -565,6 +571,83 @@ After ~`DEBOUNCE_WINDOW_MS` (default **2000**), server may push the same glance 
 | `404` | Cannot store dashboard row (non-numeric `ph_user_id`) |
 | `422` | Invalid body / enum values |
 | `502` | Upstream failure (rare on schedule-only path) |
+
+---
+
+## 3b) POST `/webhooks/dashboard/queue-status`
+
+Appointment backend → CAEPY after accept / reschedule. **Patches only** `patient_queue_status` on one `todays_schedule` item. Does not replace the schedule or change badge counts.
+
+### Flow
+
+1. Full `POST /webhooks/dashboard` creates the item with `appointment_id` and often `patient_queue_status: "REQUESTED"`.
+2. Doctor approves → Nest calls this route with `"patient_queue_status": "SCHEDULED"`.
+3. CAEPY updates that field only; GET appointments / WS show the new status.
+
+### Access token
+
+Same as dashboard webhook: **none**; identity in body; Origin/Referer gate when headers are present.
+
+### How to call
+
+| | Local | Dev |
+|-|-------|-----|
+| Method | `POST` | `POST` |
+| URL | `http://127.0.0.1:8000/caepy/api/v1/linq360/webhooks/dashboard/queue-status` | `https://dev1.caepy.linqmd.com/caepy/api/v1/linq360/webhooks/dashboard/queue-status` |
+
+```bash
+curl -X POST "http://127.0.0.1:8000/caepy/api/v1/linq360/webhooks/dashboard/queue-status" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json" \
+  -d '{
+    "ph_user_id": 5,
+    "ws_user_id": 329,
+    "workspace_id": 186,
+    "appointment_id": "1",
+    "patient_queue_status": "SCHEDULED"
+  }'
+```
+
+### Body
+
+```json
+{
+  "ph_user_id": 5,
+  "ws_user_id": 329,
+  "workspace_id": 186,
+  "appointment_id": "1",
+  "patient_queue_status": "SCHEDULED"
+}
+```
+
+| Field | Type | Required | Notes |
+|-------|------|----------|--------|
+| `ph_user_id` | int | **Yes** | Locate dashboard row |
+| `ws_user_id` | int | **Yes** | Locate row + WS room |
+| `workspace_id` | int | **Yes** | Locate row |
+| `appointment_id` | string | **Yes** | Match item in `todays_schedule` |
+| `patient_queue_status` | string | **Yes** | Nest constants: `REQUESTED` \| `SCHEDULED` \| `BLOCKED` \| `CHECK_IN` \| `START_CONSULTATION` \| `PAUSE` \| `COMPLETED` \| `WALK_IN` \| `TELECONSULTATION` \| `RESCHEDULE` \| `NO_SHOW` \| `CANCELLED` |
+
+No `todays_schedule`, no patient name fields, no badge counts.
+
+### Success `200`
+
+```json
+{
+  "status_code": 200,
+  "msg": "Patient queue status updated successfully",
+  "data": { /* AppointmentsGlanceData — status already applied */ }
+}
+```
+
+### Errors
+
+| HTTP | Meaning |
+|------|---------|
+| `401` | Origin/Referer failed allowlist (when header present and mismatched) |
+| `400` | Missing/invalid identity ids |
+| `404` | No dashboard row, or `appointment_id` not in `todays_schedule` |
+| `422` | Invalid / unknown `patient_queue_status` |
 
 ---
 
@@ -707,6 +790,19 @@ type ScheduleItem = {
   last_name: string;
   consultation_type: "in-person" | "teleconsultation";
   time_slot: string;
+  patient_queue_status?:
+    | "REQUESTED"
+    | "SCHEDULED"
+    | "BLOCKED"
+    | "CHECK_IN"
+    | "START_CONSULTATION"
+    | "PAUSE"
+    | "COMPLETED"
+    | "WALK_IN"
+    | "TELECONSULTATION"
+    | "RESCHEDULE"
+    | "NO_SHOW"
+    | "CANCELLED";
 };
 
 /** POST /glance/sync + GET /glance/content — identity_access_token */

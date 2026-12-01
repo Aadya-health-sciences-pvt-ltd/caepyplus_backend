@@ -14,6 +14,7 @@ from ..schemas.engagement import (
     GlanceContent,
     GlanceResponse,
     PodcastCommentsPending,
+    QueueStatusWebhookPayload,
     ReviewsPending,
 )
 
@@ -26,6 +27,7 @@ __all__ = [
     "ContentGlanceData",
     "ContentSourceEngagement",
     "DashboardWebhookPayload",
+    "QueueStatusWebhookPayload",
     "GlanceApiResponse",
     "GlanceContent",
     "GlanceResponse",
