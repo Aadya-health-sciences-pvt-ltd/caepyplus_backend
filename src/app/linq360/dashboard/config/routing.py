@@ -9,6 +9,7 @@ from ..dashboard_controller import (
     get_content_engagement,
     get_glance_appointments,
     get_glance_content,
+    queue_status_webhook,
     sync_glance,
 )
 from ..dashboard_fields import (
@@ -48,6 +49,12 @@ public_router.add_api_route(
 public_router.add_api_route(
     "/webhooks/dashboard",
     dashboard_webhook,
+    methods=["POST"],
+    response_model=AppointmentsGlanceApiResponse,
+)
+public_router.add_api_route(
+    "/webhooks/dashboard/queue-status",
+    queue_status_webhook,
     methods=["POST"],
     response_model=AppointmentsGlanceApiResponse,
 )

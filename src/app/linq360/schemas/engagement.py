@@ -3,8 +3,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field, field_validator
 
+from ..models.enums import PatientQueueStatus
 from .dashboard import WorkspaceAppointmentItem
 
 
@@ -106,3 +107,33 @@ class DashboardWebhookPayload(BaseModel):
     appointments: int = 0
     requests: int = 0
     todays_schedule: list[WorkspaceAppointmentItem] = Field(default_factory=list)
+
+
+class QueueStatusWebhookPayload(BaseModel):
+    """Thin webhook: patch ``patient_queue_status`` on one schedule item."""
+
+    model_config = {"extra": "ignore", "populate_by_name": True}
+
+    ph_user_id: int = Field(..., gt=0)
+    ws_user_id: int = Field(..., gt=0)
+    workspace_id: int = Field(..., gt=0)
+    appointment_id: str = Field(..., min_length=1, max_length=255)
+    patient_queue_status: PatientQueueStatus = Field(
+        ...,
+        validation_alias=AliasChoices(
+            "patient_queue_status",
+            "patien_queue_status",
+        ),
+    )
+    consultation_name: str | None = Field(
+        default=None,
+        max_length=255,
+        validation_alias=AliasChoices("consultation_name", "consultationName"),
+    )
+
+    @field_validator("appointment_id", mode="before")
+    @classmethod
+    def _coerce_appointment_id(cls, value: object) -> str:
+        if value is None or value == "":
+            raise ValueError("appointment_id is required")
+        return str(value)

@@ -34,6 +34,12 @@ EVENT_SECTION_MAP: dict[str, frozenset[DashboardSection]] = {
             DashboardSection.REQUESTS,
         }
     ),
+    "status_check": frozenset(
+        {
+            DashboardSection.APPOINTMENTS,
+            DashboardSection.REQUESTS,
+        }
+    ),
 }
 
 

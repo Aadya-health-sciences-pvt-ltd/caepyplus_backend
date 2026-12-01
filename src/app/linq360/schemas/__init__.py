@@ -11,6 +11,7 @@ from .engagement import (
     GlanceApiResponse,
     GlanceResponse,
     GlanceSyncRequest,
+    QueueStatusWebhookPayload,
 )
 
 __all__ = [
@@ -23,6 +24,7 @@ __all__ = [
     "ContentGlanceApiResponse",
     "ContentGlanceData",
     "DashboardWebhookPayload",
+    "QueueStatusWebhookPayload",
     "GlanceApiResponse",
     "GlanceResponse",
     "GlanceSyncRequest",

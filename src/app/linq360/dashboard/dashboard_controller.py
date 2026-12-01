@@ -34,6 +34,7 @@ from .dashboard_fields import (
     ContentEngagementResponse,
     ContentGlanceApiResponse,
     DashboardWebhookPayload,
+    QueueStatusWebhookPayload,
 )
 from .dashboard_response import DashboardResponse
 from .realtime.ws_hub import get_dashboard_ws_hub
@@ -44,6 +45,7 @@ _MSG_CONTENT_GET = "Glance content retrieved successfully"
 _MSG_APPOINTMENTS_GET = "Glance appointments retrieved successfully"
 _MSG_GLANCE_SYNC = "Glance synced successfully"
 _MSG_DASHBOARD_WEBHOOK = "Dashboard webhook processed successfully"
+_MSG_QUEUE_STATUS_WEBHOOK = "Patient queue status updated successfully"
 
 
 class DashboardController(BaseController):
@@ -263,6 +265,64 @@ async def dashboard_webhook(
         )
     return _controller.dashboard_response.appointments_success(
         _MSG_DASHBOARD_WEBHOOK, envelope["data"]
+    )
+
+
+async def queue_status_webhook(
+    payload: QueueStatusWebhookPayload,
+    db: DbSession,
+    _: Annotated[None, Depends(require_dashboard_webhook_auth)],
+) -> AppointmentsGlanceApiResponse:
+    """Patch ``patient_queue_status`` for one appointment_id (no Bearer)."""
+    status_value = payload.patient_queue_status
+    if hasattr(status_value, "value"):
+        status_value = status_value.value
+
+    try:
+        async def _run(_: Any = None) -> dict[str, Any]:
+            data = await DashboardService(db).upsert_patient_queue_status(
+                ph_user_id=int(payload.ph_user_id),
+                ws_user_id=int(payload.ws_user_id),
+                workspace_id=int(payload.workspace_id),
+                appointment_id=str(payload.appointment_id),
+                patient_queue_status=str(status_value),
+                consultation_name=payload.consultation_name,
+            )
+            await db.commit()
+            return data
+
+        envelope = await _controller.execute_method(
+            _run, None, success_msg=_MSG_QUEUE_STATUS_WEBHOOK, pass_payload=True
+        )
+    except GlanceDashboardMissing as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except PracticeHubPendingError as exc:
+        if exc.status_code == 401:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=str(exc),
+            ) from exc
+        if exc.status_code == 404:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=str(exc),
+            ) from exc
+        if exc.status_code == 400:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=str(exc),
+            ) from exc
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+        ) from exc
+    if envelope.get("status_code") != 200:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=envelope.get("msg") or "Queue status webhook failed",
+        )
+    return _controller.dashboard_response.appointments_success(
+        _MSG_QUEUE_STATUS_WEBHOOK, envelope["data"]
     )
 
 
