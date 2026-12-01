@@ -1,12 +1,14 @@
 """LinQ360 identity / select / webhook auth deps."""
 from __future__ import annotations
 
+import hmac
 from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import Header, HTTPException, Request, status
 from sqlalchemy import select
 
+from ....core.config import get_settings
 from ....db.session import DbSession
 from ....repositories.doctor_repository import DoctorRepository
 from ....repositories.linqmd_credentials_repository import LinqmdCredentialsRepository
@@ -17,6 +19,8 @@ from ...services.practice_hub_pending_client import (
     workspace_identity_from_token,
 )
 from ..settings import ai_suggestions_open_domains
+
+_WEBHOOK_KEY_HEADER = "x-linq360-webhook-key"
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,11 +158,26 @@ def require_workspace_select_auth(
 
 
 def require_dashboard_webhook_auth(request: Request) -> None:
-    """Webhook: no Bearer; optional Origin/Referer allowlist.
+    """Webhook: no Bearer; shared key + optional Origin/Referer allowlist.
 
-    Missing Origin and Referer is allowed (Postman / Nest server-to-server).
-    When either header is present, it must match ``AI_SUGGESTIONS_OPEN_DOMAINS``.
+    When ``LINQ360_WEBHOOK_KEY`` is set, header ``X-Linq360-Webhook-Key`` must
+    match or the request is rejected (no dashboard write). Empty env skips
+    the key check. Missing Origin/Referer is allowed; when present they must
+    match ``AI_SUGGESTIONS_OPEN_DOMAINS``.
     """
+    expected = (get_settings().LINQ360_WEBHOOK_KEY or "").strip()
+    if expected:
+        provided = request.headers.get(_WEBHOOK_KEY_HEADER)
+        provided_s = provided.strip() if isinstance(provided, str) else ""
+        if not provided_s or not hmac.compare_digest(provided_s, expected):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=(
+                    "Webhook requires matching X-Linq360-Webhook-Key header "
+                    "(LINQ360_WEBHOOK_KEY); no Bearer token."
+                ),
+            )
+
     allowlist = ai_suggestions_open_domains()
     if not allowlist:
         return

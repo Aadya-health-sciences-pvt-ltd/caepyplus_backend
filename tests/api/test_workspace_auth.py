@@ -93,7 +93,15 @@ def test_require_workspace_select_auth_no_doctor() -> None:
     assert exc.value.status_code == 401
 
 
+def _patch_webhook_key(monkeypatch: pytest.MonkeyPatch, key: str) -> None:
+    monkeypatch.setattr(
+        "src.app.linq360.config.auth.workspace_auth.get_settings",
+        lambda: MagicMock(LINQ360_WEBHOOK_KEY=key),
+    )
+
+
 def test_webhook_auth_allows_when_allowlist_empty(monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_webhook_key(monkeypatch, "")
     monkeypatch.setattr(
         "src.app.linq360.config.auth.workspace_auth.ai_suggestions_open_domains",
         lambda: [],
@@ -106,6 +114,7 @@ def test_webhook_auth_allows_when_allowlist_empty(monkeypatch: pytest.MonkeyPatc
 def test_webhook_auth_allows_missing_origin_when_allowlist_set(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    _patch_webhook_key(monkeypatch, "")
     monkeypatch.setattr(
         "src.app.linq360.config.auth.workspace_auth.ai_suggestions_open_domains",
         lambda: ["https://dev1.linqmd.com"],
@@ -118,6 +127,7 @@ def test_webhook_auth_allows_missing_origin_when_allowlist_set(
 def test_webhook_auth_requires_open_domain_when_configured(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    _patch_webhook_key(monkeypatch, "")
     monkeypatch.setattr(
         "src.app.linq360.config.auth.workspace_auth.ai_suggestions_open_domains",
         lambda: ["https://dev1.linqmd.com"],
@@ -129,4 +139,41 @@ def test_webhook_auth_requires_open_domain_when_configured(
     assert exc.value.status_code == 401
 
     request.headers = {"origin": "https://dev1.linqmd.com"}
+    assert require_dashboard_webhook_auth(request) is None
+
+
+def test_webhook_auth_requires_shared_key_when_configured(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_webhook_key(monkeypatch, "dev-shared-secret")
+    monkeypatch.setattr(
+        "src.app.linq360.config.auth.workspace_auth.ai_suggestions_open_domains",
+        lambda: [],
+    )
+    request = MagicMock()
+    request.headers = {}
+    with pytest.raises(HTTPException) as exc:
+        require_dashboard_webhook_auth(request)
+    assert exc.value.status_code == 401
+    assert "X-Linq360-Webhook-Key" in str(exc.value.detail)
+
+    request.headers = {"x-linq360-webhook-key": "wrong"}
+    with pytest.raises(HTTPException) as exc:
+        require_dashboard_webhook_auth(request)
+    assert exc.value.status_code == 401
+
+    request.headers = {"x-linq360-webhook-key": "dev-shared-secret"}
+    assert require_dashboard_webhook_auth(request) is None
+
+
+def test_webhook_auth_empty_key_skips_header_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_webhook_key(monkeypatch, "   ")
+    monkeypatch.setattr(
+        "src.app.linq360.config.auth.workspace_auth.ai_suggestions_open_domains",
+        lambda: [],
+    )
+    request = MagicMock()
+    request.headers = {}
     assert require_dashboard_webhook_auth(request) is None

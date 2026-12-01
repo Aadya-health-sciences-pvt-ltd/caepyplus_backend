@@ -20,8 +20,8 @@ API response field names remain `access_token` / `refresh_token`.
 | `POST /v1/linq360/glance/sync` | `identity_access_token` |
 | `GET /v1/linq360/glance/content` | `identity_access_token` |
 | `GET /v1/linq360/glance/appointments` | `workspace_access_token_main` |
-| `POST /v1/linq360/webhooks/dashboard` | **none** — `ph_user_id`, `ws_user_id`, `workspace_id` in body |
-| `POST /v1/linq360/webhooks/dashboard/queue-status` | **none** — identity + `appointment_id` + `patient_queue_status` in body |
+| `POST /v1/linq360/webhooks/dashboard` | **none** — body ids; if `LINQ360_WEBHOOK_KEY` set, header `X-Linq360-Webhook-Key` required |
+| `POST /v1/linq360/webhooks/dashboard/queue-status` | **none** — body ids + status; same `X-Linq360-Webhook-Key` when env key set |
 | `WS /v1/linq360/ws/dashboard?token=` | `workspace_access_token_main` |
 | `GET /v1/linq360/doctors/{id}/content-engagement` | Caepy JWT **or** LinQ360 `identity_access_token` (checked inside linq360; Caepy `rbac` unchanged) |
 | `/v1/doctors/*` (Caepy app) | Caepy JWT only — **not** altered for LinQ360 |

@@ -20,8 +20,8 @@ Path-only form (same for both): `{BASE}` = `/caepy/api/v1/linq360`.
 | `POST` | `{BASE}/glance/sync` | Frontend | Pull Practice Hub pending content → Postgres | `identity_access_token` |
 | `GET` | `{BASE}/glance/content` | Frontend | Read stored **content** only | `identity_access_token` |
 | `GET` | `{BASE}/glance/appointments` | Frontend | Read stored **appointments** only | `workspace_access_token_main` |
-| `POST` | `{BASE}/webhooks/dashboard` | Appointment backend | Upsert schedule; debounce; return appointments | **none** (ids in body) |
-| `POST` | `{BASE}/webhooks/dashboard/queue-status` | Appointment backend | Patch `patient_queue_status` for one `appointment_id` | **none** (ids in body) |
+| `POST` | `{BASE}/webhooks/dashboard` | Appointment backend | Upsert schedule; debounce; return appointments | **none** + `X-Linq360-Webhook-Key` when env set |
+| `POST` | `{BASE}/webhooks/dashboard/queue-status` | Appointment backend | Patch `patient_queue_status` for one `appointment_id` | **none** + `X-Linq360-Webhook-Key` when env set |
 | `WS` | `{BASE}/ws/dashboard?token=…` | Frontend | Realtime appointment pushes | `workspace_access_token_main` |
 | `GET` | `{BASE}/doctors/{doctor_id}/content-engagement` | App | Published engagement rollup | Caepy JWT / identity |
 
@@ -34,8 +34,8 @@ Path-only form (same for both): `{BASE}` = `/caepy/api/v1/linq360`.
 | `POST /glance/sync` | `identity_access_token` | `http://127.0.0.1:8000/caepy/api/v1/linq360/glance/sync` | `https://dev1.caepy.linqmd.com/caepy/api/v1/linq360/glance/sync` |
 | `GET /glance/content` | `identity_access_token` | `http://127.0.0.1:8000/caepy/api/v1/linq360/glance/content` | `https://dev1.caepy.linqmd.com/caepy/api/v1/linq360/glance/content` |
 | `GET /glance/appointments` | `workspace_access_token_main` | `http://127.0.0.1:8000/caepy/api/v1/linq360/glance/appointments` | `https://dev1.caepy.linqmd.com/caepy/api/v1/linq360/glance/appointments` |
-| `POST /webhooks/dashboard` | **none** (body ids) | `http://127.0.0.1:8000/caepy/api/v1/linq360/webhooks/dashboard` | `https://dev1.caepy.linqmd.com/caepy/api/v1/linq360/webhooks/dashboard` |
-| `POST /webhooks/dashboard/queue-status` | **none** (body ids) | `http://127.0.0.1:8000/caepy/api/v1/linq360/webhooks/dashboard/queue-status` | `https://dev1.caepy.linqmd.com/caepy/api/v1/linq360/webhooks/dashboard/queue-status` |
+| `POST /webhooks/dashboard` | **none** + webhook key header when env set | `http://127.0.0.1:8000/caepy/api/v1/linq360/webhooks/dashboard` | `https://dev1.caepy.linqmd.com/caepy/api/v1/linq360/webhooks/dashboard` |
+| `POST /webhooks/dashboard/queue-status` | **none** + webhook key header when env set | `http://127.0.0.1:8000/caepy/api/v1/linq360/webhooks/dashboard/queue-status` | `https://dev1.caepy.linqmd.com/caepy/api/v1/linq360/webhooks/dashboard/queue-status` |
 | `WS /ws/dashboard` | `workspace_access_token_main` (query `token`) | `ws://127.0.0.1:8000/caepy/api/v1/linq360/ws/dashboard?token=…` | `wss://dev1.caepy.linqmd.com/caepy/api/v1/linq360/ws/dashboard?token=…` |
 | `GET /doctors/{id}/content-engagement` | Caepy JWT **or** LinQ360 `identity_access_token` (auth inside linq360; Caepy app `rbac` unchanged) | `http://127.0.0.1:8000/caepy/api/v1/linq360/doctors/{id}/content-engagement` | `https://dev1.caepy.linqmd.com/caepy/api/v1/linq360/doctors/{id}/content-engagement` |
 
@@ -80,7 +80,7 @@ From select `access_token`. Used by `GET /glance/appointments` and WS `?token=`.
 
 ### Webhook — no Bearer
 
-Identity in JSON body: `ph_user_id`, `ws_user_id`, `workspace_id` (required). When `AI_SUGGESTIONS_OPEN_DOMAINS` is set and Origin/Referer is sent, it must match; omitted is OK.
+Identity in JSON body: `ph_user_id`, `ws_user_id`, `workspace_id` (required). When `LINQ360_WEBHOOK_KEY` is set, header `X-Linq360-Webhook-Key` must match or the write is rejected. When `AI_SUGGESTIONS_OPEN_DOMAINS` is set and Origin/Referer is sent, it must match; omitted Origin is OK.
 
 ### Content-engagement (LinQ360 route only)
 
@@ -404,7 +404,8 @@ Appointment backend → CAEPY. Upserts schedule; debounces section refresh; retu
 |-|-|
 | **Required token** | **None** — do **not** send Bearer |
 | **Identity** | JSON body: `ph_user_id`, `ws_user_id`, `workspace_id` (all required) |
-| **Optional gate** | If `AI_SUGGESTIONS_OPEN_DOMAINS` is set and `Origin`/`Referer` is sent, it must match; omitted headers are allowed (server-to-server / Postman) |
+| **Shared key** | Same `LINQ360_WEBHOOK_KEY` in CAEPY + Nest `.env`. When set, header `X-Linq360-Webhook-Key` **required** or **401** (no write to `workspace_doctor_dashboard`). Empty env → key check skipped |
+| **Optional gate** | If `AI_SUGGESTIONS_OPEN_DOMAINS` is set and `Origin`/`Referer` is sent, it must match; omitted Origin/Referer allowed |
 | **Who calls** | Appointment / Practice Hub backend — **not** the doctor app |
 
 ### How to call
@@ -414,68 +415,33 @@ Appointment backend → CAEPY. Upserts schedule; debounces section refresh; retu
 | Method | `POST` | `POST` |
 | URL | `http://127.0.0.1:8000/caepy/api/v1/linq360/webhooks/dashboard` | `https://dev1.caepy.linqmd.com/caepy/api/v1/linq360/webhooks/dashboard` |
 | Body | JSON (full snapshot — see below) | JSON (full snapshot — see below) |
-| Auth | **none** (ids in body); Origin/Referer if open-domains set | same |
+| Auth | header key when env set; body ids | same |
 
-**Local**
+Example (both `.env` files: `LINQ360_WEBHOOK_KEY=dev-shared-secret`):
+
 ```bash
 curl -X POST "http://127.0.0.1:8000/caepy/api/v1/linq360/webhooks/dashboard" \
   -H "Content-Type: application/json" \
-  -H "Accept: application/json" \
-  -H "Origin: https://dev1.linqmd.com" \
+  -H "X-Linq360-Webhook-Key: dev-shared-secret" \
   -d '{
-    "ph_user_id": 893,
-    "ws_user_id": 327,
-    "workspace_id": 161,
-    "event_type": "appointment.created",
-    "appointments": 2,
+    "ph_user_id": 5,
+    "ws_user_id": 329,
+    "workspace_id": 186,
+    "event_type": "request.created",
+    "appointments": 0,
     "requests": 1,
     "todays_schedule": [{
       "appointment_id": "1",
-      "patient_meta_code": "PAT-001",
-      "appointment_type": "BOOKING",
-      "patient_name": "Rajesh Kumar",
-      "first_name": "Rajesh",
-      "last_name": "Kumar",
-      "consultation_type": "in-person",
-      "time_slot": "10:30 AM",
+      "patient_meta_code": "PAT-002",
+      "appointment_type": "REQUEST",
+      "patient_name": "Anita Sharma",
+      "first_name": "Anita",
+      "last_name": "Sharma",
+      "consultation_type": "teleconsultation",
+      "time_slot": "11:00 AM",
       "patient_queue_status": "REQUESTED"
     }]
   }'
-```
-
-**Dev**
-```bash
-curl -X POST "https://dev1.caepy.linqmd.com/caepy/api/v1/linq360/webhooks/dashboard" \
-  -H "Content-Type: application/json" \
-  -H "Accept: application/json" \
-  -H "Origin: https://dev1.linqmd.com" \
-  -d '{
-    "ph_user_id": 893,
-    "ws_user_id": 327,
-    "workspace_id": 161,
-    "event_type": "appointment.created",
-    "appointments": 2,
-    "requests": 1,
-    "todays_schedule": [{
-      "appointment_id": "1",
-      "patient_meta_code": "PAT-001",
-      "appointment_type": "BOOKING",
-      "patient_name": "Rajesh Kumar",
-      "first_name": "Rajesh",
-      "last_name": "Kumar",
-      "consultation_type": "in-person",
-      "time_slot": "10:30 AM",
-      "patient_queue_status": "REQUESTED"
-    }]
-  }'
-```
-
-### Headers
-
-```http
-Content-Type: application/json
-Accept: application/json
-Origin: https://dev1.linqmd.com
 ```
 
 No Bearer. Required body fields: `ph_user_id`, `ws_user_id`, `workspace_id`.
@@ -566,7 +532,7 @@ After ~`DEBOUNCE_WINDOW_MS` (default **2000**), server may push the same glance 
 
 | HTTP | Meaning |
 |------|---------|
-| `401` | Origin/Referer failed open-domain allowlist (when configured) |
+| `401` | Missing/wrong `X-Linq360-Webhook-Key` when `LINQ360_WEBHOOK_KEY` set; or Origin/Referer failed allowlist |
 | `400` | Missing/invalid `workspace_id` or `ws_user_id` in body |
 | `404` | Cannot store dashboard row (non-numeric `ph_user_id`) |
 | `422` | Invalid body / enum values |
@@ -586,7 +552,7 @@ Appointment backend → CAEPY after accept / reschedule. **Patches only** `patie
 
 ### Access token
 
-Same as dashboard webhook: **none**; identity in body; Origin/Referer gate when headers are present.
+Same as dashboard webhook: **none**; identity in body; `X-Linq360-Webhook-Key` when `LINQ360_WEBHOOK_KEY` is set; Origin/Referer gate when those headers are present.
 
 ### How to call
 
@@ -598,7 +564,7 @@ Same as dashboard webhook: **none**; identity in body; Origin/Referer gate when 
 ```bash
 curl -X POST "http://127.0.0.1:8000/caepy/api/v1/linq360/webhooks/dashboard/queue-status" \
   -H "Content-Type: application/json" \
-  -H "Accept: application/json" \
+  -H "X-Linq360-Webhook-Key: dev-shared-secret" \
   -d '{
     "ph_user_id": 5,
     "ws_user_id": 329,
@@ -644,7 +610,7 @@ No `todays_schedule`, no patient name fields, no badge counts.
 
 | HTTP | Meaning |
 |------|---------|
-| `401` | Origin/Referer failed allowlist (when header present and mismatched) |
+| `401` | Missing/wrong `X-Linq360-Webhook-Key` when env key set; or Origin/Referer failed allowlist |
 | `400` | Missing/invalid identity ids |
 | `404` | No dashboard row, or `appointment_id` not in `todays_schedule` |
 | `422` | Invalid / unknown `patient_queue_status` |

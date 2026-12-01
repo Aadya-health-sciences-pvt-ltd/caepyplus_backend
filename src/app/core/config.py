@@ -255,6 +255,13 @@ class Settings(BaseSettings):
         default="Asia/Kolkata",
         description="LinQ360: clear timezone",
     )
+    LINQ360_WEBHOOK_KEY: str = Field(
+        default="",
+        description=(
+            "LinQ360: shared secret for Nest dashboard webhooks "
+            "(header X-Linq360-Webhook-Key); empty skips key check"
+        ),
+    )
 
     # OIDC (linqmd_workspace_backend_code's Authorization Server), additive
     # alongside the legacy SECRET_KEY/HS256 scheme above. OIDC_ENABLED false/
