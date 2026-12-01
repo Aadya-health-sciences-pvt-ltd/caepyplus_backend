@@ -320,7 +320,13 @@ class TestMainUpsertAndGlance:
             ws_user_id=325,
             appointments=1,
             requests=2,
-            todays_schedule=[{"patient_name": "A"}],
+            todays_schedule=[
+                {
+                    "patient_name": "A",
+                    "appointment_type": "BOOKING",
+                    "patient_queue_status": "SCHEDULED",
+                }
+            ],
         )
         await svc.upsert_workspace_schedule(
             ph_user_id=884,
@@ -328,7 +334,18 @@ class TestMainUpsertAndGlance:
             ws_user_id=325,
             appointments=3,
             requests=4,
-            todays_schedule=[{"patient_name": "B"}],
+            todays_schedule=[
+                {
+                    "patient_name": "B",
+                    "appointment_type": "BOOKING",
+                    "patient_queue_status": "SCHEDULED",
+                },
+                {
+                    "patient_name": "C",
+                    "appointment_type": "REQUEST",
+                    "patient_queue_status": "REQUESTED",
+                },
+            ],
         )
         rows = (
             await db_session.execute(
@@ -340,11 +357,10 @@ class TestMainUpsertAndGlance:
             )
         ).scalars().all()
         assert len(rows) == 1
-        assert rows[0].appointments == {"count": 3}
-        assert rows[0].requests == {"count": 4}
-        assert rows[0].appointment_json["todays_schedule"] == [
-            {"patient_name": "B"}
-        ]
+        # Body counts ignored; badges derived from patient_queue_status.
+        assert rows[0].appointments == {"count": 1}
+        assert rows[0].requests == {"count": 1}
+        assert rows[0].appointment_json["todays_schedule"][0]["patient_name"] == "B"
 
     async def test_upsert_creates_dashboard_row_when_missing(
         self, db_session: AsyncSession
@@ -556,6 +572,17 @@ class TestBlogPodcastCommentStats:
             "last_name": "Kumar",
             "consultation_type": "in-person",
             "time_slot": "10:30 AM",
+            "patient_queue_status": "SCHEDULED",
+        }
+        request_patient = {
+            "patient_meta_code": "PAT-002",
+            "appointment_type": "REQUEST",
+            "patient_name": "Anita Sharma",
+            "first_name": "Anita",
+            "last_name": "Sharma",
+            "consultation_type": "teleconsultation",
+            "time_slot": "11:00 AM",
+            "patient_queue_status": "REQUESTED",
         }
 
         svc = ContentAggregatorService(db_session)
@@ -564,13 +591,13 @@ class TestBlogPodcastCommentStats:
             ph_user_id=884,
             ws_user_id=325,
             workspace_id=161,
-            appointments=2,
-            requests=1,
-            todays_schedule=[patient],
+            appointments=99,
+            requests=99,
+            todays_schedule=[patient, request_patient],
         )
-        assert glance["appointments"] == 2
+        assert glance["appointments"] == 1
         assert glance["requests"] == 1
-        assert glance["todays_schedule"] == [patient]
+        assert glance["todays_schedule"] == [patient, request_patient]
         assert "content" not in glance
 
         dash = (
@@ -581,9 +608,9 @@ class TestBlogPodcastCommentStats:
                 )
             )
         ).scalar_one()
-        assert dash.appointments == {"count": 2}
+        assert dash.appointments == {"count": 1}
         assert dash.requests == {"count": 1}
-        assert dash.appointment_json["todays_schedule"] == [patient]
+        assert dash.appointment_json["todays_schedule"] == [patient, request_patient]
 
 
 class TestRebuildBlog:

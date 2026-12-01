@@ -6,11 +6,42 @@ from __future__ import annotations
 
 from typing import Any
 
+from .models.enums import AppointmentType, PatientQueueStatus
+
 TODAYS_SCHEDULE_KEY = "todays_schedule"
 GLANCE_CONTENT_KEY = "content"
 GLANCE_APPOINTMENTS_KEY = "appointments"
 GLANCE_REQUESTS_KEY = "requests"
 GLANCE_PAYMENTS_KEY = "payments"
+
+# Higher rank must not be overwritten by a lower Nest snapshot status.
+_QUEUE_STATUS_RANK: dict[str, int] = {
+    PatientQueueStatus.REQUESTED.value: 0,
+    PatientQueueStatus.SCHEDULED.value: 1,
+    PatientQueueStatus.WALK_IN.value: 1,
+    PatientQueueStatus.TELECONSULTATION.value: 1,
+    PatientQueueStatus.RESCHEDULE.value: 1,
+    PatientQueueStatus.BLOCKED.value: 2,
+    PatientQueueStatus.CHECK_IN.value: 3,
+    PatientQueueStatus.START_CONSULTATION.value: 4,
+    PatientQueueStatus.PAUSED.value: 5,
+    PatientQueueStatus.COMPLETED.value: 6,
+    PatientQueueStatus.CANCELLED.value: 7,
+    PatientQueueStatus.NO_SHOW.value: 7,
+}
+
+_ACTIVE_APPOINTMENT_STATUSES = frozenset(
+    {
+        PatientQueueStatus.SCHEDULED.value,
+        PatientQueueStatus.BLOCKED.value,
+        PatientQueueStatus.CHECK_IN.value,
+        PatientQueueStatus.START_CONSULTATION.value,
+        PatientQueueStatus.PAUSED.value,
+        PatientQueueStatus.WALK_IN.value,
+        PatientQueueStatus.TELECONSULTATION.value,
+        PatientQueueStatus.RESCHEDULE.value,
+    }
+)
 
 GLANCE_RESPONSE_KEYS = (
     GLANCE_CONTENT_KEY,
@@ -63,6 +94,87 @@ def normalize_todays_schedule(appointment_json: object) -> dict[str, list[Any]]:
 def schedule_items(appointment_json: object) -> list[dict[str, Any]]:
     """Patient list only (for glance ``todays_schedule``)."""
     return list(normalize_todays_schedule(appointment_json)[TODAYS_SCHEDULE_KEY])
+
+
+def _queue_status_str(item: dict[str, Any]) -> str:
+    raw = item.get("patient_queue_status")
+    if raw is None:
+        return ""
+    text = str(raw).strip()
+    return text
+
+
+def _queue_status_rank(status: str) -> int:
+    if not status:
+        return -1
+    return _QUEUE_STATUS_RANK.get(status, -1)
+
+
+def merge_todays_schedule(
+    existing: list[dict[str, Any]] | None,
+    incoming: list[dict[str, Any]] | None,
+) -> list[dict[str, Any]]:
+    """Merge Nest snapshot onto stored schedule without demoting queue status.
+
+    Nest's list is the authority for which appointments exist. For matching
+    ``appointment_id``, a lower-progress Nest ``patient_queue_status`` does not
+    overwrite a higher stored status.
+    """
+    by_id: dict[str, dict[str, Any]] = {}
+    for item in existing or []:
+        if not isinstance(item, dict):
+            continue
+        aid = item.get("appointment_id")
+        if aid is None or str(aid).strip() == "":
+            continue
+        by_id[str(aid)] = item
+
+    merged: list[dict[str, Any]] = []
+    for item in incoming or []:
+        if not isinstance(item, dict):
+            continue
+        row = dict(item)
+        aid = row.get("appointment_id")
+        if aid is not None and str(aid).strip() != "":
+            prev = by_id.get(str(aid))
+            if prev is not None:
+                prev_status = _queue_status_str(prev)
+                new_status = _queue_status_str(row)
+                if prev_status and (
+                    not new_status
+                    or _queue_status_rank(new_status) < _queue_status_rank(prev_status)
+                ):
+                    row["patient_queue_status"] = prev_status
+        merged.append(row)
+    return merged
+
+
+def counts_from_schedule(
+    schedule: list[dict[str, Any]] | None,
+) -> tuple[int, int]:
+    """Return ``(appointments, requests)`` derived from ``patient_queue_status``."""
+    appointments = 0
+    requests = 0
+    for item in schedule or []:
+        if not isinstance(item, dict):
+            continue
+        status = _queue_status_str(item)
+        if not status:
+            appt_type = str(item.get("appointment_type") or "").strip()
+            if appt_type == AppointmentType.REQUEST.value:
+                requests += 1
+            elif appt_type in {
+                AppointmentType.BOOKING.value,
+                AppointmentType.CALL.value,
+                AppointmentType.WALK_IN.value,
+            }:
+                appointments += 1
+            continue
+        if status == PatientQueueStatus.REQUESTED.value:
+            requests += 1
+        elif status in _ACTIVE_APPOINTMENT_STATUSES:
+            appointments += 1
+    return appointments, requests
 
 
 def as_count(value: object, *, fallback: int = 0) -> int:

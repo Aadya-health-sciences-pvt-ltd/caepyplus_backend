@@ -212,7 +212,7 @@ async def test_upsert_patient_queue_status_cancel_decrements_requests_only(
         ph_user_id=5,
         workspace_id=186,
         ws_user_id=329,
-        appointments=3,
+        appointments=0,
         requests=1,
         todays_schedule=[_patient()],
     )
@@ -226,7 +226,7 @@ async def test_upsert_patient_queue_status_cancel_decrements_requests_only(
         patient_queue_status="CANCELLED",
     )
     assert glance["requests"] == 0
-    assert glance["appointments"] == 3
+    assert glance["appointments"] == 0
     assert glance["todays_schedule"][0]["patient_queue_status"] == "CANCELLED"
 
 

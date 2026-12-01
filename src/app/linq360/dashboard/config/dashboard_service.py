@@ -13,8 +13,11 @@ from ...glance_shapes import (
     as_count,
     content_glance_response,
     count_document,
+    counts_from_schedule,
     merge_glance_response,
+    merge_todays_schedule,
     normalize_todays_schedule,
+    schedule_items,
     workspace_id_or_zero,
 )
 from ...models.dashboard import WorkspaceDoctorDashboard
@@ -147,18 +150,25 @@ class DashboardService(BaseService):
         requests: int = 0,
         todays_schedule: list[dict[str, Any]] | None = None,
     ) -> WorkspaceDoctorDashboard:
+        """Upsert schedule; merge statuses and recompute badges (Nest counts ignored)."""
+        del appointments, requests  # body counts are not authoritative
         uid = str(ph_user_id)
         row = await self.repo.ensure_workspace_dashboard(
             uid,
             workspace_id=workspace_id,
             ws_user_id=ws_user_id,
         )
-        schedule = todays_schedule if isinstance(todays_schedule, list) else []
-        row.appointments = count_document(appointments)
-        row.requests = count_document(requests)
+        existing = schedule_items(row.appointment_json)
+        incoming = todays_schedule if isinstance(todays_schedule, list) else []
+        schedule = merge_todays_schedule(existing, incoming)
+        appt_count, req_count = counts_from_schedule(schedule)
+        row.appointments = count_document(appt_count)
+        row.requests = count_document(req_count)
         row.appointment_json = normalize_todays_schedule(
             {TODAYS_SCHEDULE_KEY: schedule}
         )
+        if ws_user_id is not None:
+            row.updated_by = int(ws_user_id)
         flag_modified(row, "appointments")
         flag_modified(row, "requests")
         flag_modified(row, "appointment_json")
@@ -196,11 +206,16 @@ class DashboardService(BaseService):
             )
 
         sections = set(sections_for_event(event_type))
+        stored_schedule: list[dict[str, Any]] = (
+            list(todays_schedule) if isinstance(todays_schedule, list) else []
+        )
+        stored_appointments = appointments
+        stored_requests = requests
         if (
             DashboardSection.APPOINTMENTS in sections
             or DashboardSection.REQUESTS in sections
         ):
-            await self.upsert_workspace_schedule(
+            row = await self.upsert_workspace_schedule(
                 ph_user_id=int(ph_user_id),
                 workspace_id=int(resolved_workspace_id),
                 ws_user_id=int(ws_user_id),
@@ -208,6 +223,9 @@ class DashboardService(BaseService):
                 requests=requests,
                 todays_schedule=todays_schedule,
             )
+            stored_schedule = schedule_items(row.appointment_json)
+            stored_appointments = as_count(row.appointments)
+            stored_requests = as_count(row.requests)
 
         enqueue_dashboard_event(
             ws_user_id=int(ws_user_id),
@@ -215,9 +233,9 @@ class DashboardService(BaseService):
             sections=sections,
             context={
                 "ph_user_id": int(ph_user_id),
-                "appointments": appointments,
-                "requests": requests,
-                "todays_schedule": todays_schedule or [],
+                "appointments": stored_appointments,
+                "requests": stored_requests,
+                "todays_schedule": stored_schedule,
                 "event_type": event_type,
             },
         )
@@ -314,6 +332,7 @@ class DashboardService(BaseService):
                 flag_modified(row, "appointments")
 
         row.appointment_json = {TODAYS_SCHEDULE_KEY: schedule}
+        row.updated_by = int(ws_user_id)
         flag_modified(row, "appointment_json")
         await self.session.flush()
 

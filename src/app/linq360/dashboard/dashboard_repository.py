@@ -84,6 +84,8 @@ class DashboardRepository(BaseRepository[WorkspaceDoctorDashboard]):
         if row is not None:
             if resolved_ws is not None and row.ws_user_id is None:
                 row.ws_user_id = resolved_ws
+            if resolved_ws is not None:
+                row.updated_by = resolved_ws
             normalized = normalize_todays_schedule(row.appointment_json)
             if row.appointment_json != normalized:
                 row.appointment_json = normalized
@@ -97,6 +99,8 @@ class DashboardRepository(BaseRepository[WorkspaceDoctorDashboard]):
             ph_user_id=int(linqmd_user_id),
             requests={},
             appointments={},
+            created_by=resolved_ws,
+            updated_by=resolved_ws,
         )
         return await self.add(row)
 
@@ -114,15 +118,19 @@ class DashboardRepository(BaseRepository[WorkspaceDoctorDashboard]):
         if not linqmd_user_id.isdigit():
             raise GlanceDashboardMissing(linqmd_user_id)
         row = await self.get_doctor_dashboard(linqmd_user_id)
+        resolved_ws = int(ws_user_id) if ws_user_id is not None else None
         if row is not None:
-            if ws_user_id is not None:
-                row.ws_user_id = int(ws_user_id)
+            if resolved_ws is not None:
+                row.ws_user_id = resolved_ws
+                row.updated_by = resolved_ws
             await self.flush()
             return row
         row = DoctorDashboard(
             ph_user_id=int(linqmd_user_id),
-            ws_user_id=int(ws_user_id) if ws_user_id is not None else None,
+            ws_user_id=resolved_ws,
             todays_glance={},
+            created_by=resolved_ws,
+            updated_by=resolved_ws,
         )
         self.session.add(row)
         await self.flush()

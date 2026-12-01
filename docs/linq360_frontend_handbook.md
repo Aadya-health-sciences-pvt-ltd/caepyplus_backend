@@ -478,9 +478,9 @@ No Bearer. Required body fields: `ph_user_id`, `ws_user_id`, `workspace_id`.
 | `ws_user_id` | int | **Yes** | Portal user (debounce + WS room) |
 | `workspace_id` | int | **Yes** | Portal workspace |
 | `event_type` | string \| null | No | Maps to sections; omit → appointments + requests |
-| `appointments` | int | No (default `0`) | Badge count — full current value |
-| `requests` | int | No (default `0`) | Badge count — full current value |
-| `todays_schedule` | array | No (default `[]`) | **Full** patient list for today (replace, not patch) |
+| `appointments` | int | No | **Ignored for storage** — CAEPY recomputes from `patient_queue_status` |
+| `requests` | int | No | **Ignored for storage** — CAEPY recomputes from `patient_queue_status` |
+| `todays_schedule` | array | No (default `[]`) | Nest’s full list for today; matching `appointment_id` **cannot demote** a higher `patient_queue_status` already stored |
 
 #### `todays_schedule[]` item
 
@@ -544,7 +544,7 @@ After ~`DEBOUNCE_WINDOW_MS` (default **2000**), server may push the same glance 
 
 ## 3b) POST `/webhooks/dashboard/queue-status`
 
-Appointment backend → CAEPY after accept / reschedule. Patches `patient_queue_status` on one `todays_schedule` item (does not replace the schedule). Leaving `REQUESTED` decrements `requests` by 1 (floor 0); `REQUESTED` → `SCHEDULED` also increments `appointments` by 1. Other status transitions do not change badge counts.
+Appointment backend → CAEPY after accept / reschedule. Patches `patient_queue_status` on one `todays_schedule` item (does not replace the schedule). Leaving `REQUESTED` decrements `requests` by 1 (floor 0); `REQUESTED` → `SCHEDULED` also increments `appointments` by 1. Other status transitions do not change badge counts. Full dashboard snapshots later **recompute** badges from statuses and will not demote an already-`SCHEDULED` (or higher) item back to `REQUESTED`.
 
 ### Flow
 
@@ -946,18 +946,26 @@ None. `doctor_id` is the path param (CAEPY doctor id).
 | `ph_user_id` | int unique | Drupal doctor uid |
 | `ws_user_id` | int nullable | Portal user |
 | `todays_glance` | jsonb | Content block (reviews / blog / podcast) |
+| `created_by` | int nullable | Portal `ws_user_id` when known |
+| `updated_by` | int nullable | Portal `ws_user_id` when known |
+| `created_at` | timestamptz | |
+| `updated_at` | timestamptz nullable | |
 
 ### `workspace_doctor_dashboard` — schedule + badge counts
 
 | Column | Type | Notes |
 |--------|------|--------|
-| `appointment_id` | int PK | |
+| `id` | int PK | Row id (not Nest appointment id) |
 | `ph_user_id` | int | Drupal doctor uid |
 | `ws_user_id` | int nullable | Portal user |
 | `workspace_id` | int | Portal workspace |
 | `appointments` | jsonb | Stored as `{"count": N}` |
 | `requests` | jsonb | Stored as `{"count": N}` |
-| `appointment_json` | jsonb | `{"todays_schedule": [ … ]}` |
+| `appointment_json` | jsonb | `{"todays_schedule": [ … ]}`; Nest ids in `todays_schedule[].appointment_id` |
+| `created_by` | int nullable | Portal `ws_user_id` when known |
+| `updated_by` | int nullable | Portal `ws_user_id` when known |
+| `created_at` | timestamptz | |
+| `updated_at` | timestamptz nullable | |
 
 **Unique row:** `(ws_user_id, ph_user_id, workspace_id)`  
 Same trio → upsert. Same doctor, different `workspace_id` → new row.
