@@ -1,10 +1,4 @@
-"""Workspace identity vs select Bearer auth for LinQ360 endpoints.
-
-Token contract (aligned with Practice Hub):
-- ``identity_access_token`` — login; glance content GET + sync.
-- ``workspace_access_token_main`` — select; appointments GET + WS.
-- Dashboard webhook — **no Bearer**; identity in JSON body.
-"""
+"""LinQ360 identity / select / webhook auth deps."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -160,21 +154,23 @@ def require_workspace_select_auth(
 
 
 def require_dashboard_webhook_auth(request: Request) -> None:
-    """Webhook has **no Bearer**. Optional open-domain allowlist when configured.
+    """Webhook: no Bearer; optional Origin/Referer allowlist.
 
-    When ``AI_SUGGESTIONS_OPEN_DOMAINS`` is non-empty, Origin/Referer must match.
-    When empty, any caller may post (identity must be in the JSON body).
+    Missing Origin and Referer is allowed (Postman / Nest server-to-server).
+    When either header is present, it must match ``AI_SUGGESTIONS_OPEN_DOMAINS``.
     """
     allowlist = ai_suggestions_open_domains()
     if not allowlist:
         return
 
-    domain_ok = request_matches_open_domain(
-        request.headers.get("origin"),
-        request.headers.get("referer"),
-        allowlist,
-    )
-    if domain_ok:
+    origin = request.headers.get("origin")
+    referer = request.headers.get("referer")
+    if not (isinstance(origin, str) and origin.strip()) and not (
+        isinstance(referer, str) and referer.strip()
+    ):
+        return
+
+    if request_matches_open_domain(origin, referer, allowlist):
         return
 
     raise HTTPException(

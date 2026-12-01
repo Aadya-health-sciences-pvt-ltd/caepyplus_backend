@@ -103,6 +103,18 @@ def test_webhook_auth_allows_when_allowlist_empty(monkeypatch: pytest.MonkeyPatc
     assert require_dashboard_webhook_auth(request) is None
 
 
+def test_webhook_auth_allows_missing_origin_when_allowlist_set(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "src.app.linq360.config.auth.workspace_auth.ai_suggestions_open_domains",
+        lambda: ["https://dev1.linqmd.com"],
+    )
+    request = MagicMock()
+    request.headers = {}
+    assert require_dashboard_webhook_auth(request) is None
+
+
 def test_webhook_auth_requires_open_domain_when_configured(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

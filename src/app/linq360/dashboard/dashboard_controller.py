@@ -62,11 +62,7 @@ async def require_doctor_engagement_access(
     db: DbSession,
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> int:
-    """Authorize content-engagement without changing Caepy ``rbac`` / ``security``.
-
-    1. Caepy app JWT via unmodified ``get_current_user`` (admin / own doctor).
-    2. Else LinQ360 ``identity_access_token`` → own doctor via linqmd creds.
-    """
+    """Caepy JWT via get_current_user, else LinQ360 identity → own doctor."""
     doctor = await DoctorRepository(db).get_by_id(doctor_id)
     if doctor is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Doctor not found")
@@ -222,7 +218,10 @@ async def dashboard_webhook(
     _: Annotated[None, Depends(require_dashboard_webhook_auth)],
 ) -> AppointmentsGlanceApiResponse:
     """No Bearer — identity from body ``ph_user_id`` / ``ws_user_id`` / ``workspace_id``."""
-    schedule = [item.model_dump(mode="json") for item in payload.todays_schedule]
+    schedule = [
+        item.model_dump(mode="json", exclude_none=True)
+        for item in payload.todays_schedule
+    ]
     try:
         async def _run(_: Any = None) -> dict[str, Any]:
             data = await DashboardService(db).process_dashboard_webhook(
