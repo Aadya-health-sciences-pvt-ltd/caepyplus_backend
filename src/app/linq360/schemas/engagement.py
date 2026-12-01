@@ -125,6 +125,11 @@ class QueueStatusWebhookPayload(BaseModel):
             "patien_queue_status",
         ),
     )
+    consultation_name: str | None = Field(
+        default=None,
+        max_length=255,
+        validation_alias=AliasChoices("consultation_name", "consultationName"),
+    )
 
     @field_validator("appointment_id", mode="before")
     @classmethod

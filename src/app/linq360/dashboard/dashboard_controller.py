@@ -286,6 +286,7 @@ async def queue_status_webhook(
                 workspace_id=int(payload.workspace_id),
                 appointment_id=str(payload.appointment_id),
                 patient_queue_status=str(status_value),
+                consultation_name=payload.consultation_name,
             )
             await db.commit()
             return data

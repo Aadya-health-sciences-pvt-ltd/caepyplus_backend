@@ -438,6 +438,7 @@ curl -X POST "http://127.0.0.1:8000/caepy/api/v1/linq360/webhooks/dashboard" \
       "first_name": "Anita",
       "last_name": "Sharma",
       "consultation_type": "teleconsultation",
+      "consultation_name": "General Consultation",
       "time_slot": "11:00 AM",
       "patient_queue_status": "REQUESTED"
     }]
@@ -492,6 +493,7 @@ No Bearer. Required body fields: `ph_user_id`, `ws_user_id`, `workspace_id`.
 | `first_name` | string |
 | `last_name` | string |
 | `consultation_type` | `in-person` \| `teleconsultation` |
+| `consultation_name` | string (optional; also accepts `consultationName`) |
 | `time_slot` | string |
 | `patient_queue_status` | `REQUESTED` \| `SCHEDULED` \| `BLOCKED` \| `CHECK_IN` \| `START_CONSULTATION` \| `PAUSE` \| `COMPLETED` \| `WALK_IN` \| `TELECONSULTATION` \| `RESCHEDULE` \| `NO_SHOW` \| `CANCELLED` (optional; also accepts `patien_queue_status`) |
 
@@ -542,7 +544,7 @@ After ~`DEBOUNCE_WINDOW_MS` (default **2000**), server may push the same glance 
 
 ## 3b) POST `/webhooks/dashboard/queue-status`
 
-Appointment backend → CAEPY after accept / reschedule. **Patches only** `patient_queue_status` on one `todays_schedule` item. Does not replace the schedule or change badge counts.
+Appointment backend → CAEPY after accept / reschedule. Patches `patient_queue_status` on one `todays_schedule` item (does not replace the schedule). Leaving `REQUESTED` decrements `requests` by 1 (floor 0); `REQUESTED` → `SCHEDULED` also increments `appointments` by 1. Other status transitions do not change badge counts.
 
 ### Flow
 
@@ -570,7 +572,8 @@ curl -X POST "http://127.0.0.1:8000/caepy/api/v1/linq360/webhooks/dashboard/queu
     "ws_user_id": 329,
     "workspace_id": 186,
     "appointment_id": "1",
-    "patient_queue_status": "SCHEDULED"
+    "patient_queue_status": "SCHEDULED",
+    "consultation_name": "General Consultation"
   }'
 ```
 
@@ -582,7 +585,8 @@ curl -X POST "http://127.0.0.1:8000/caepy/api/v1/linq360/webhooks/dashboard/queu
   "ws_user_id": 329,
   "workspace_id": 186,
   "appointment_id": "1",
-  "patient_queue_status": "SCHEDULED"
+  "patient_queue_status": "SCHEDULED",
+  "consultation_name": "General Consultation"
 }
 ```
 
@@ -593,8 +597,9 @@ curl -X POST "http://127.0.0.1:8000/caepy/api/v1/linq360/webhooks/dashboard/queu
 | `workspace_id` | int | **Yes** | Locate row |
 | `appointment_id` | string | **Yes** | Match item in `todays_schedule` |
 | `patient_queue_status` | string | **Yes** | Nest constants: `REQUESTED` \| `SCHEDULED` \| `BLOCKED` \| `CHECK_IN` \| `START_CONSULTATION` \| `PAUSE` \| `COMPLETED` \| `WALK_IN` \| `TELECONSULTATION` \| `RESCHEDULE` \| `NO_SHOW` \| `CANCELLED` |
+| `consultation_name` | string | No | When sent, updates that field on the matched item |
 
-No `todays_schedule`, no patient name fields, no badge counts.
+No `todays_schedule`, no patient name fields (except optional `consultation_name`). Badge counts adjust when leaving `REQUESTED` (see above).
 
 ### Success `200`
 
@@ -755,6 +760,7 @@ type ScheduleItem = {
   first_name: string;
   last_name: string;
   consultation_type: "in-person" | "teleconsultation";
+  consultation_name?: string;
   time_slot: string;
   patient_queue_status?:
     | "REQUESTED"

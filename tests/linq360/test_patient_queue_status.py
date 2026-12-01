@@ -30,10 +30,13 @@ def _patient(**overrides: object) -> dict:
 
 
 def test_schedule_item_accepts_patient_queue_status() -> None:
-    item = WorkspaceAppointmentItem.model_validate(_patient())
+    item = WorkspaceAppointmentItem.model_validate(
+        _patient(consultation_name="General Consultation")
+    )
     dumped = item.model_dump(mode="json", exclude_none=True)
     assert dumped["patient_queue_status"] == "REQUESTED"
     assert dumped["appointment_id"] == "1"
+    assert dumped["consultation_name"] == "General Consultation"
 
 
 def test_schedule_item_accepts_typo_alias() -> None:
@@ -83,7 +86,7 @@ def test_queue_status_payload_typo_alias() -> None:
 
 
 @pytest.mark.asyncio
-async def test_upsert_patient_queue_status_patches_only(
+async def test_upsert_patient_queue_status_approve_adjusts_badges(
     db_session: AsyncSession,
 ) -> None:
     patient = _patient()
@@ -113,6 +116,8 @@ async def test_upsert_patient_queue_status_patches_only(
         appointment_id="1",
         patient_queue_status="SCHEDULED",
     )
+    assert glance["requests"] == 1
+    assert glance["appointments"] == 1
     schedule = glance["todays_schedule"]
     assert len(schedule) == 2
     first = next(i for i in schedule if i["appointment_id"] == "1")
@@ -131,10 +136,98 @@ async def test_upsert_patient_queue_status_patches_only(
             )
         )
     ).scalar_one()
-    assert row.requests == {"count": 2}
+    assert row.requests == {"count": 1}
+    assert row.appointments == {"count": 1}
     stored = row.appointment_json["todays_schedule"]
     assert stored[0]["patient_queue_status"] == "SCHEDULED"
     assert stored[1]["patient_queue_status"] == "REQUESTED"
+
+
+@pytest.mark.asyncio
+async def test_upsert_patient_queue_status_approve_is_idempotent(
+    db_session: AsyncSession,
+) -> None:
+    svc = DashboardService(db_session)
+    await svc.upsert_workspace_schedule(
+        ph_user_id=5,
+        workspace_id=186,
+        ws_user_id=329,
+        appointments=0,
+        requests=1,
+        todays_schedule=[_patient()],
+    )
+    await db_session.flush()
+
+    await svc.upsert_patient_queue_status(
+        ph_user_id=5,
+        ws_user_id=329,
+        workspace_id=186,
+        appointment_id="1",
+        patient_queue_status="SCHEDULED",
+    )
+    glance = await svc.upsert_patient_queue_status(
+        ph_user_id=5,
+        ws_user_id=329,
+        workspace_id=186,
+        appointment_id="1",
+        patient_queue_status="SCHEDULED",
+    )
+    assert glance["requests"] == 0
+    assert glance["appointments"] == 1
+
+
+@pytest.mark.asyncio
+async def test_upsert_patient_queue_status_sets_consultation_name(
+    db_session: AsyncSession,
+) -> None:
+    svc = DashboardService(db_session)
+    await svc.upsert_workspace_schedule(
+        ph_user_id=5,
+        workspace_id=186,
+        ws_user_id=329,
+        appointments=0,
+        requests=1,
+        todays_schedule=[_patient()],
+    )
+    await db_session.flush()
+
+    glance = await svc.upsert_patient_queue_status(
+        ph_user_id=5,
+        ws_user_id=329,
+        workspace_id=186,
+        appointment_id="1",
+        patient_queue_status="SCHEDULED",
+        consultation_name="Follow-up",
+    )
+    assert glance["todays_schedule"][0]["consultation_name"] == "Follow-up"
+    assert glance["todays_schedule"][0]["patient_queue_status"] == "SCHEDULED"
+
+
+@pytest.mark.asyncio
+async def test_upsert_patient_queue_status_cancel_decrements_requests_only(
+    db_session: AsyncSession,
+) -> None:
+    svc = DashboardService(db_session)
+    await svc.upsert_workspace_schedule(
+        ph_user_id=5,
+        workspace_id=186,
+        ws_user_id=329,
+        appointments=3,
+        requests=1,
+        todays_schedule=[_patient()],
+    )
+    await db_session.flush()
+
+    glance = await svc.upsert_patient_queue_status(
+        ph_user_id=5,
+        ws_user_id=329,
+        workspace_id=186,
+        appointment_id="1",
+        patient_queue_status="CANCELLED",
+    )
+    assert glance["requests"] == 0
+    assert glance["appointments"] == 3
+    assert glance["todays_schedule"][0]["patient_queue_status"] == "CANCELLED"
 
 
 @pytest.mark.asyncio

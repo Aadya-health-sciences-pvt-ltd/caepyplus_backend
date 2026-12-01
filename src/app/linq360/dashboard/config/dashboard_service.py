@@ -10,6 +10,7 @@ from ...common.base_service import BaseService
 from ...glance_shapes import (
     TODAYS_SCHEDULE_KEY,
     appointments_glance_response,
+    as_count,
     content_glance_response,
     count_document,
     merge_glance_response,
@@ -17,6 +18,7 @@ from ...glance_shapes import (
     workspace_id_or_zero,
 )
 from ...models.dashboard import WorkspaceDoctorDashboard
+from ...models.enums import PatientQueueStatus
 from ...services.practice_hub_pending_client import (
     PracticeHubPendingError,
     fetch_pending_counts,
@@ -234,8 +236,9 @@ class DashboardService(BaseService):
         workspace_id: int,
         appointment_id: str,
         patient_queue_status: str,
+        consultation_name: str | None = None,
     ) -> dict[str, Any]:
-        """Patch only ``patient_queue_status`` on one ``todays_schedule`` item."""
+        """Patch ``patient_queue_status`` (and optional ``consultation_name``)."""
         from ..realtime.event_map import DashboardSection
         from ..realtime.refresh_service import enqueue_dashboard_event
 
@@ -270,16 +273,30 @@ class DashboardService(BaseService):
                 status_code=404,
             )
 
+        new_status = str(patient_queue_status).strip()
+        requested = PatientQueueStatus.REQUESTED.value
+        scheduled = PatientQueueStatus.SCHEDULED.value
+        name_update = (
+            str(consultation_name).strip()
+            if consultation_name is not None and str(consultation_name).strip()
+            else None
+        )
+
         normalized = normalize_todays_schedule(row.appointment_json)
         schedule = list(normalized.get(TODAYS_SCHEDULE_KEY) or [])
         matched = False
+        previous_status = ""
         for item in schedule:
             if not isinstance(item, dict):
                 continue
             item_id = item.get("appointment_id")
             if item_id is None or str(item_id) != target_id:
                 continue
-            item["patient_queue_status"] = str(patient_queue_status)
+            raw_prev = item.get("patient_queue_status")
+            previous_status = str(raw_prev).strip() if raw_prev is not None else ""
+            item["patient_queue_status"] = new_status
+            if name_update is not None:
+                item["consultation_name"] = name_update
             matched = True
             break
 
@@ -289,6 +306,13 @@ class DashboardService(BaseService):
                 status_code=404,
             )
 
+        if previous_status == requested and new_status != requested:
+            row.requests = count_document(max(0, as_count(row.requests) - 1))
+            flag_modified(row, "requests")
+            if new_status == scheduled:
+                row.appointments = count_document(as_count(row.appointments) + 1)
+                flag_modified(row, "appointments")
+
         row.appointment_json = {TODAYS_SCHEDULE_KEY: schedule}
         flag_modified(row, "appointment_json")
         await self.session.flush()
@@ -297,7 +321,7 @@ class DashboardService(BaseService):
             DashboardSection.APPOINTMENTS,
             DashboardSection.REQUESTS,
         }
-        # Identity only — schedule already patched; debounce publishes WS snapshot.
+        # Identity only — schedule/badges already patched; debounce publishes WS.
         enqueue_dashboard_event(
             ws_user_id=int(ws_user_id),
             workspace_id=int(resolved_workspace_id),

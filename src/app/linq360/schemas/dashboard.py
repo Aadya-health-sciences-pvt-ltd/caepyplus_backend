@@ -23,6 +23,11 @@ class WorkspaceAppointmentItem(BaseModel):
     first_name: str = Field(..., max_length=255)
     last_name: str = Field(..., max_length=255)
     consultation_type: ConsultationType
+    consultation_name: str | None = Field(
+        default=None,
+        max_length=255,
+        validation_alias=AliasChoices("consultation_name", "consultationName"),
+    )
     time_slot: str = Field(..., max_length=255)
     patient_queue_status: PatientQueueStatus | None = Field(
         default=None,
